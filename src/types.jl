@@ -178,6 +178,21 @@ function Satterthwaite(;
 end
 
 """
+    FactorizedInverse(F)
+
+Lazy stand-in for ``A^{-1}``, where `F` is a factorization of the symmetric
+positive-definite matrix ``A``.
+
+Left multiplication `Ainv * B` solves ``A x = B`` with `F` instead of forming
+``A^{-1}`` explicitly, which is cheaper and numerically more stable.
+"""
+struct FactorizedInverse{F<:Factorization{Float64}}
+    fac::F
+end
+
+Base.:*(A::FactorizedInverse, B::AbstractVecOrMat) = A.fac \ B
+
+"""
     VarianceDecomposition
 
 Cached matrices derived from the marginal covariance `V(θ)` and its derivatives.
@@ -198,12 +213,17 @@ and `R_factor`.
 `R_factor` is a parameterization-dependent scalar applied to `R_{ij}` in the
 Kenward-Roger covariance bias correction (see [`compute_adjusted_covariance`](@ref)).
 
+`Vinv` is only ever used as the left operand of a multiplication, `Vinv * B`.
+It may be either the explicit inverse ``V^{-1}`` or, as constructed by this package,
+a [`FactorizedInverse`](@ref) wrapping a suitable factorization of ``V``, so that
+``V^{-1}`` is never formed explicitly.
+
 The definition of `θ` (and thus the rest of the calculated quantities here) depends on the chosen
 parameterization; see [`Unstructured`](@ref) and [`FactorAnalytic`](@ref).
 """
-struct VarianceDecomposition
+struct VarianceDecomposition{T<:Union{Matrix{Float64},FactorizedInverse}}
     V::Matrix{Float64}
-    Vinv::Matrix{Float64}
+    Vinv::T
     θs::Vector{Float64}
     dVs::Vector{Matrix{Float64}}
     d2Vs::Matrix{Matrix{Float64}}

@@ -66,18 +66,23 @@ is scaled to ``F^* = \\lambda F``. The pair ``(\\nu, \\lambda)`` is chosen so th
 function compute_dof(::KenwardRoger, m::LinearMixedModelAdjusted, L::AbstractVecOrMat)
     Φ = m.m.vcov
     q = L isa AbstractVector ? 1 : size(L, 2)
-    M = L * inv(L' * Φ * L) * L'
+    M = L * ((L' * Φ * L) \ L')
 
     # KR algorithm
     A1 = 0.0
     A2 = 0.0
     nθ = size(m.W, 1)
 
+    # Kᵢ = MΦPᵢΦ, computed once per parameter
+    MΦ = M * Φ
+    K = [MΦ * Pᵢ * Φ for Pᵢ in m.P]
+    trK = tr.(K)
+    Kt = permutedims.(K)
+
     for i in 1:nθ, j in 1:nθ
-        t1 = tr(M * Φ * m.P[i] * Φ)
-        t2 = tr(M * Φ * m.P[j] * Φ)
-        A1 += m.W[i, j] * t1 * t2
-        A2 += m.W[i, j] * tr(M * Φ * m.P[i] * Φ * M * Φ * m.P[j] * Φ)
+        A1 += m.W[i, j] * trK[i] * trK[j]
+        # tr(KᵢKⱼ) = dot(Kᵢᵀ, Kⱼ)
+        A2 += m.W[i, j] * dot(Kt[i], K[j])
     end
 
     B = (A1 + 6A2) / (2q)

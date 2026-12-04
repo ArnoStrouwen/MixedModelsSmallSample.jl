@@ -242,6 +242,7 @@ or extending the package.
 
 ```@docs
 VarianceDecomposition
+FactorizedInverse
 ```
 
 ### Covariance Adjustment Computation

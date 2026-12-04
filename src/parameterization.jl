@@ -77,12 +77,29 @@ end
     _compute_PQR(X, Vinv, dVs, d2Vs)
 
 Compute the derivative interaction matrices P, Q, and R.
+
+`Vinv` only needs to support left multiplication, so it can be either an explicit
+inverse or a [`FactorizedInverse`](@ref). All products are formed with the
+``n \\times p`` blocks ``V^{-1}X``, ``dV_i V^{-1}X`` and ``V^{-1} dV_i V^{-1}X``,
+which are computed once per parameter, so that no ``n \\times n`` matrix products
+are needed.
 """
 function _compute_PQR(X, Vinv, dVs, d2Vs)
     nparams = length(dVs)
-    P = [-X' * Vinv * dV * Vinv * X for dV in dVs]
-    Q = [X' * Vinv * dVs[i] * Vinv * dVs[j] * Vinv * X for i in 1:nparams, j in 1:nparams]
-    R = [X' * Vinv * d2Vs[i, j] * Vinv * X for i in 1:nparams, j in 1:nparams]
+    p = size(X, 2)
+    VinvX = Vinv * X
+    # dVᵢ V⁻¹X and V⁻¹ dVᵢ V⁻¹X
+    dV_VinvX = [dV * VinvX for dV in dVs]
+    Vinv_dV_VinvX = [Vinv * A for A in dV_VinvX]
+    # Pᵢ = -X'V⁻¹ dVᵢ V⁻¹X
+    P = [-(VinvX' * A) for A in dV_VinvX]
+    # Qᵢⱼ = X'V⁻¹ dVᵢ V⁻¹ dVⱼ V⁻¹X (dVᵢ is symmetric)
+    Q = [dV_VinvX[i]' * Vinv_dV_VinvX[j] for i in 1:nparams, j in 1:nparams]
+    # Rᵢⱼ = X'V⁻¹ d²Vᵢⱼ V⁻¹X, skipping the (common) zero second derivatives
+    R = [
+        iszero(d2Vs[i, j]) ? zeros(p, p) : (VinvX' * d2Vs[i, j]) * VinvX for
+        i in 1:nparams, j in 1:nparams
+    ]
     return P, Q, R
 end
 
@@ -156,27 +173,23 @@ function VarianceDecomposition(
         end for (b, r, c) in m.parmap
     ]
     Zs = [I(n), Zsγ...]
-    dVs = [Z isa Tuple ? (Z[1] * Z[2]') + (Z[2] * Z[1]') : Z * Z' for Z in Zs]
+    dVs = Matrix{Float64}[
+        Z isa Tuple ? (Z[1] * Z[2]') + (Z[2] * Z[1]') : Z * Z' for Z in Zs
+    ]
 
-    # Build V
+    # Build V and factorize it instead of inverting it
     V = sum(θs[i] * dVs[i] for i in eachindex(θs))
-    Vinv = inv(V)
+    Vinv = FactorizedInverse(cholesky(Symmetric(V)))
 
-    # Second derivatives are zero for UN (linear parameterization)
+    # Second derivatives are zero for UN (linear parameterization);
+    # all entries share a single (never mutated) zero matrix
     nparams = length(θs)
-    d2Vs = Matrix{Matrix{Float64}}(undef, nparams, nparams)
-    for i in 1:nparams, j in 1:nparams
-        d2Vs[i, j] = zeros(n, n)
-    end
+    d2Vs = fill(zeros(n, n), nparams, nparams)
 
     # Compute P, Q, R matrices
     P, Q, R = _compute_PQR(X, Vinv, dVs, d2Vs)
 
-    dVs = [Matrix{Float64}(dV) for dV in dVs]
-
-    return VarianceDecomposition(
-        Matrix(V), Matrix(Vinv), θs, dVs, d2Vs, P, Q, R, 1.0, names
-    )
+    return VarianceDecomposition(V, Vinv, θs, dVs, d2Vs, P, Q, R, 1.0, names)
 end
 
 #=============================================================================
@@ -275,13 +288,11 @@ function VarianceDecomposition(
     end
 
     nparams = length(θs)
-    Vinv = inv(V)
+    Vinv = FactorizedInverse(cholesky(Symmetric(V)))
 
-    # Compute second derivatives if needed
-    d2Vs = Matrix{Matrix{Float64}}(undef, nparams, nparams)
-    for i in 1:nparams, j in 1:nparams
-        d2Vs[i, j] = zeros(n, n)
-    end
+    # Compute second derivatives if needed;
+    # zero entries share a single (never mutated) zero matrix
+    d2Vs = fill(zeros(n, n), nparams, nparams)
 
     if include_d2V
         for cb in chol_blocks

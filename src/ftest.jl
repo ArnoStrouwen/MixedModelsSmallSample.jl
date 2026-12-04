@@ -30,7 +30,7 @@ function small_sample_ftest(m::LinearMixedModelAdjusted, L)
     q = size(L, 2)
     β = m.m.β
     Φ = m.m.vcov
-    M = L * inv(L' * Φ * L) * L'
+    M = L * ((L' * Φ * L) \ L')
     ν, λ = compute_dof(m, L)
     Fstar = λ * (β' * M * β / q)
     return (ν, Fstar)

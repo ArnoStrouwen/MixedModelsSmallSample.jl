@@ -10,7 +10,7 @@ using SafeTestsets
     @safetestset "Code linting (JET.jl)" begin
         using JET
         using MixedModelsSmallSample
-        JET.test_package(MixedModelsSmallSample; target_defined_modules=true)
+        JET.test_package(MixedModelsSmallSample; target_modules=(MixedModelsSmallSample,))
     end
     @safetestset "blocked experiment" begin
         include("blocked experiment.jl")
